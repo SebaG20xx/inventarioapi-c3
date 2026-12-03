@@ -22,7 +22,7 @@ pipeline {
                 // QA: si falla el Quality Gate, el job continua
                 catchError(buildResult: 'SUCCESS', stageResult: 'UNSTABLE') {
                     withSonarQubeEnv('sonarqube') {
-                        sh '''mvn -B sonar:sonar \
+                        sh '''mvn -B org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
                             -Dsonar.projectKey=inventarioapi \
                             -Dsonar.qualitygate.wait=true'''
                     }
