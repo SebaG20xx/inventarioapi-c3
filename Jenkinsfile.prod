@@ -1,0 +1,46 @@
+// Pipeline certamen3_prod  (rama main) - el Quality Gate SI detiene el job
+pipeline {
+    agent any
+    options { timestamps() }
+    stages {
+        stage('Checkout') {
+            steps { git branch: 'main', url: 'https://github.com/SebaG20xx/inventarioapi-c3.git' }
+        }
+        stage('Build') {
+            steps { sh 'mvn -B clean package -DskipTests' }
+        }
+        stage('Tests') {
+            steps { sh 'mvn -B test' }
+            post { always { junit allowEmptyResults: true, testResults: 'target/surefire-reports/*.xml' } }
+        }
+        stage('SonarQube') {
+            steps {
+                withSonarQubeEnv('sonarqube') {
+                    sh '''mvn -B sonar:sonar \
+                        -Dsonar.projectKey=inventarioapi \
+                        -Dsonar.qualitygate.wait=true'''
+                }
+            }
+        }
+        stage('Dependency Check') {
+            steps {
+                withCredentials([string(credentialsId: 'depkey', variable: 'NVD')]) {
+                    dependencyCheck odcInstallation: 'depcheck',
+                        additionalArguments: '--scan . --format XML --format HTML --nvdApiKey $NVD'
+                }
+                dependencyCheckPublisher pattern: 'dependency-check-report.xml'
+            }
+        }
+        stage('Packaging') {
+            steps { sh 'docker compose build' }
+        }
+        stage('Deploy') {
+            steps {
+                sh 'docker compose down || true'
+                sh 'docker rm -f inventarioapi-prod || true'
+                sh 'docker compose up -d'
+                sh 'sleep 15; docker logs inventarioapi-prod'
+            }
+        }
+    }
+}

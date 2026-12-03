@@ -1,0 +1,52 @@
+// Pipeline certamen3_qa  (rama qa) - el Quality Gate NO detiene el job
+pipeline {
+    agent any
+    options { timestamps() }
+    environment {
+        APP   = 'inventarioapi-qa'
+        IMAGE = 'inventarioapi:qa'
+    }
+    stages {
+        stage('Checkout') {
+            steps { git branch: 'qa', url: 'https://github.com/SebaG20xx/inventarioapi-c3.git' }
+        }
+        stage('Build') {
+            steps { sh 'mvn -B clean package -DskipTests' }
+        }
+        stage('Tests') {
+            steps { sh 'mvn -B test' }
+            post { always { junit allowEmptyResults: true, testResults: 'target/surefire-reports/*.xml' } }
+        }
+        stage('SonarQube') {
+            steps {
+                // QA: si falla el Quality Gate, el job continua
+                catchError(buildResult: 'SUCCESS', stageResult: 'UNSTABLE') {
+                    withSonarQubeEnv('sonarqube') {
+                        sh '''mvn -B sonar:sonar \
+                            -Dsonar.projectKey=inventarioapi \
+                            -Dsonar.qualitygate.wait=true'''
+                    }
+                }
+            }
+        }
+        stage('Dependency Check') {
+            steps {
+                withCredentials([string(credentialsId: 'depkey', variable: 'NVD')]) {
+                    dependencyCheck odcInstallation: 'depcheck',
+                        additionalArguments: '--scan . --format XML --format HTML --nvdApiKey $NVD'
+                }
+                dependencyCheckPublisher pattern: 'dependency-check-report.xml'
+            }
+        }
+        stage('Packaging') {
+            steps { sh 'docker build -t ${IMAGE} .' }
+        }
+        stage('Deploy') {
+            steps {
+                sh 'docker rm -f ${APP} || true'
+                sh 'docker run --name ${APP} -d -p 8085:8080 ${IMAGE}'
+                sh 'sleep 15; docker logs ${APP}'
+            }
+        }
+    }
+}
