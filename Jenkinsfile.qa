@@ -31,9 +31,12 @@ pipeline {
         }
         stage('Dependency Check') {
             steps {
-                withCredentials([string(credentialsId: 'depkey', variable: 'NVD')]) {
-                    dependencyCheck odcInstallation: 'depcheck',
-                        additionalArguments: '--scan . --format XML --format HTML --nvdApiKey $NVD'
+                // NVD suele cortar la descarga inicial: se reintenta
+                retry(3) {
+                    withCredentials([string(credentialsId: 'depkey', variable: 'NVD')]) {
+                        dependencyCheck odcInstallation: 'depcheck',
+                            additionalArguments: '--scan . --format XML --format HTML --nvdApiKey $NVD'
+                    }
                 }
                 dependencyCheckPublisher pattern: 'dependency-check-report.xml'
             }
